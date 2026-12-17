@@ -1,0 +1,35 @@
+name: Build Sysner Nativo Android APK
+on:
+  push:
+    branches: [ main ]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compilar Sysner-Nativo.apk
+        run: |
+          mkdir -p app/src/main/java/com/sysner/nativo
+          cp src/com/sysner/nativo/MainActivity.java app/src/main/java/com/sysner/nativo/MainActivity.java
+          printf 'rootProject.name = "SysnerNativo"\ninclude ":app"\n' > settings.gradle
+          printf 'buildscript {\n  repositories { google(); mavenCentral() }\n  dependencies { classpath "com.android.tools.build:gradle:8.5.2" }\n}\nallprojects { repositories { google(); mavenCentral() } }\n' > build.gradle
+          printf 'plugins { id "com.android.application" }\nandroid {\n  namespace "com.sysner.nativo"\n  compileSdk 34\n  defaultConfig { applicationId "com.sysner.nativo"; minSdk 24; targetSdk 34; versionCode 1; versionName "1.0" }\n  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }\n}\n' > app/build.gradle
+          python3 - <<'PY'
+          ns = "http:" + chr(47)*2 + "schemas" + chr(46) + "android" + chr(46) + "com" + chr(47) + "apk" + chr(47) + "res" + chr(47) + "android"
+          open("app/src/main/AndroidManifest.xml", "w").write(f'<manifest xmlns:android="{ns}"><uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/><uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/><uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/><application android:label="Sysner Nativo" android:usesCleartextTraffic="true" android:requestLegacyExternalStorage="true"><activity android:name="com.sysner.nativo.MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application></manifest>')
+          PY
+          gradle assembleRelease --no-daemon || gradle assembleDebug --no-daemon
+          mkdir -p /tmp/sys_nat_out
+          RAW=$(find app/build/outputs/apk -name "*.apk" | head -n 1)
+          keytool -genkeypair -v -keystore /tmp/sysnat.jks -alias sysnat -keyalg RSA -keysize 2048 -validity 10000 -storepass sysnat503 -keypass sysnat503 -dname "CN=Wilfredo,O=SysnerNativo,L=Zaragoza,C=SV"
+          SIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
+          "$SIGNER" sign --ks /tmp/sysnat.jks --ks-pass pass:sysnat503 --key-pass pass:sysnat503 --out /tmp/sys_nat_out/Sysner-Nativo.apk "$RAW"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sysner-Nativo-APK
+          path: /tmp/sys_nat_out/Sysner-Nativo.apk
